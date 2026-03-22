@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Google Books word counts (Norvig)</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      font-family: system-ui, sans-serif;
+      line-height: 1.4;
+      --bg: #121418;
+      --bg-elevated: #1a1e26;
+      --text: #e8eaed;
+      --text-muted: #9aa0a8;
+      --text-faint: #6b7280;
+      --border: #3d4450;
+      --border-soft: #2c313a;
+      --link: #8ab4f8;
+      --link-hover: #a8c7fa;
+      --err: #f28b82;
+      --th-bg: #232830;
+      --row-hover: #252b36;
+      --input-bg: #1a1e26;
+      --input-border: #3d4450;
+      --tab-hover: #252b36;
+      --heat-axis: #232830;
+      --heat-border: #3d4450;
+      --heat-empty: #1a1e26;
+      --heat-fg: #e8eaed;
+      color: var(--text);
+      background: var(--bg);
+    }
+    html { background: var(--bg); }
+    body { max-width: 56rem; margin: 1.5rem auto; padding: 0 1rem 2rem; }
+    h1 { font-size: 1.25rem; font-weight: 600; }
+    h2 { font-size: 1rem; font-weight: 600; margin: 1.25rem 0 0.5rem; }
+    p.meta { color: var(--text-muted); font-size: 0.9rem; }
+    a { color: var(--link); text-underline-offset: 0.15em; }
+    a:hover { color: var(--link-hover); }
+    code {
+      background: var(--bg-elevated); padding: 0.12em 0.4em; border-radius: 4px;
+      font-size: 0.88em; border: 1px solid var(--border-soft);
+    }
+    input[type="search"] {
+      width: 100%; max-width: 24rem; padding: 0.5rem 0.65rem;
+      border: 1px solid var(--input-border); border-radius: 6px; font-size: 1rem;
+      background: var(--input-bg); color: var(--text);
+    }
+    input[type="search"]::placeholder { color: var(--text-faint); }
+    table { width: 100%; border-collapse: collapse; margin-top: 1rem; font-size: 0.9rem; }
+    th, td { text-align: left; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border-soft); }
+    th { background: var(--th-bg); position: sticky; top: 0; color: var(--text); }
+    tr:hover td { background: var(--row-hover); }
+    .num { text-align: right; font-variant-numeric: tabular-nums; }
+    .err { color: var(--err); }
+    .loading { color: var(--text-muted); }
+    #status { margin: 0.75rem 0; }
+
+    .tabs {
+      display: flex; gap: 0.25rem; margin-top: 1rem;
+      border-bottom: 1px solid var(--border); flex-wrap: wrap;
+    }
+    .tab {
+      padding: 0.45rem 0.85rem; cursor: pointer; border: none; background: none;
+      font: inherit; color: var(--text-muted); border-radius: 6px 6px 0 0; margin-bottom: -1px;
+    }
+    .tab:hover { color: var(--text); background: var(--tab-hover); }
+    .tab[aria-selected="true"] {
+      color: var(--text); font-weight: 600;
+      border: 1px solid var(--border); border-bottom-color: var(--bg); background: var(--bg);
+    }
+    .tab:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; }
+    input[type="search"]:focus-visible { outline: 2px solid var(--link); outline-offset: 1px; }
+    .tab-panel[hidden] { display: none !important; }
+    .tab-panel { margin-top: 0.5rem; }
+    .panel-title {
+      font-size: 1.05rem; font-weight: 600; margin: 0 0 0.65rem;
+      padding-bottom: 0.4rem; border-bottom: 1px solid var(--border);
+      color: var(--text);
+    }
+
+    .heat-scroll { overflow: auto; max-width: 100%; margin-top: 0.35rem; }
+    table.heat {
+      border-collapse: collapse; font-size: 0.52rem;
+      table-layout: fixed;
+    }
+    table.heat th, table.heat td {
+      width: 1.85rem; height: 1.75rem; padding: 0 1px; text-align: center;
+      vertical-align: middle; border: 1px solid var(--heat-border); line-height: 1.05;
+      font-variant-numeric: tabular-nums;
+    }
+    table.heat th.corner { width: 1.5rem; background: var(--heat-axis); border-color: var(--heat-border); color: var(--text-muted); }
+    table.heat th.axis {
+      background: var(--heat-axis); font-weight: 600; border-color: var(--heat-border); color: var(--text);
+    }
+    table.heat td.cell { cursor: default; color: var(--heat-fg); }
+    .heat-legend {
+      font-size: 0.8rem; color: var(--text-muted); margin-top: 0.5rem;
+    }
+
+    .letter-entry {
+      margin-top: 1rem;
+      padding: 1rem 1.15rem 1.1rem;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.04);
+    }
+    .letter-entry:first-of-type { margin-top: 0.75rem; }
+    .letter-title {
+      font-size: 1.35rem; font-weight: 700; margin: 0 0 0.85rem;
+      font-variant-numeric: tabular-nums; color: var(--text);
+      letter-spacing: 0.06em;
+      line-height: 1.2;
+      padding-bottom: 0.5rem;
+      border-bottom: 1px solid var(--border-soft);
+    }
+    .letter-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 1.25rem 1.75rem;
+      align-items: start;
+    }
+    @media (max-width: 44rem) {
+      .letter-grid { grid-template-columns: 1fr; }
+    }
+    .letter-col { min-width: 0; }
+    .letter-col h4 {
+      font-size: 0.78rem; font-weight: 600; margin: 0 0 0.5rem; color: var(--text-muted);
+      text-transform: uppercase; letter-spacing: 0.04em; line-height: 1.3;
+    }
+    .prob-table {
+      font-size: 0.84rem;
+      font-variant-numeric: tabular-nums;
+      max-height: 15rem;
+      overflow: auto;
+      border: 1px solid var(--border-soft);
+      border-radius: 8px;
+      padding: 0.35rem 0.5rem;
+      background: var(--bg);
+    }
+    .prob-row {
+      display: flex; justify-content: space-between; align-items: baseline;
+      gap: 0.75rem 1rem;
+      padding: 0.22rem 0.35rem;
+      margin: 0 -0.35rem;
+      border-radius: 4px;
+    }
+    .prob-row:nth-child(even) { background: rgba(255, 255, 255, 0.03); }
+    .prob-l {
+      font-weight: 600; min-width: 1.5ch; color: var(--link);
+      font-size: 0.9em;
+    }
+    .prob-p { color: var(--text-muted); text-align: right; flex: 0 0 auto; }
+    .median-line {
+      font-size: 0.78rem; color: var(--text-muted); margin: 0.55rem 0 0; line-height: 1.35;
+    }
+    #letter-viz-root { margin-top: 0.35rem; display: flex; flex-direction: column; gap: 0; }
+    .letter-pos-stats {
+      font-size: 0.84rem; color: var(--text-muted); margin: 0 0 1rem;
+      padding: 0.55rem 0.75rem; background: var(--bg);
+      border: 1px solid var(--border-soft); border-radius: 8px; line-height: 1.5;
+    }
+    .letter-pos-stats div + div { margin-top: 0.25rem; }
+    .letter-pos-stats .stat-val {
+      color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums;
+    }
+  </style>
+</head>
+<body>
+  <h1>Word frequencies (Norvig / Google Books 1-grams)</h1>
+  <p class="meta">
+    Data from <a href="https://norvig.com/mayzner.html">English Letter Frequency Counts: Mayzner Revisited</a>.
+    This bundle is the 10,000 most frequent types from Norvig’s extract (A–Z, ≥100k mentions in Google Books 1-grams, years merged). Stored uppercase in the source file.
+  </p>
+
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button type="button" class="tab" role="tab" id="tab-words" aria-selected="true" aria-controls="panel-words">Word list</button>
+    <button type="button" class="tab" role="tab" id="tab-heat" aria-selected="false" aria-controls="panel-heat">Letter bigrams</button>
+    <button type="button" class="tab" role="tab" id="tab-letters" aria-selected="false" aria-controls="panel-letters">Letter detail</button>
+  </nav>
+
+  <section id="panel-words" class="tab-panel" role="tabpanel" aria-labelledby="tab-words">
+    <h2 class="panel-title">Word list</h2>
+    <div class="loading" id="status">Loading data…</div>
+    <input type="search" id="q" placeholder="Filter by word prefix (e.g. TH)" disabled autocomplete="off" aria-label="Filter words by prefix" />
+    <table id="tbl" hidden>
+      <thead><tr><th>Rank</th><th>Word</th><th>Count</th></tr></thead>
+      <tbody id="body"></tbody>
+    </table>
+  </section>
+
+  <section id="panel-heat" class="tab-panel" role="tabpanel" aria-labelledby="tab-heat" hidden>
+    <h2 class="panel-title">Letter bigrams</h2>
+    <p class="meta">
+      For each word in the 10,000-type list, every adjacent letter pair (within that word) is counted once per pair position,
+      then weighted by that word’s corpus count. Each row is normalized to sum to 100%: cells are
+      <em>conditional</em> probabilities—e.g. given <code>T</code> is the <em>before</em> letter, what share of weighted pairs have each <em>after</em> letter?
+      The <em>previous</em> table swaps roles: each row is the <em>after</em> letter; columns show possible <em>before</em> letters.
+      Hover a cell for the raw weighted count as well.
+    </p>
+    <h2>Next letter (before → after)</h2>
+    <div class="heat-scroll" id="heat-next"></div>
+    <p class="heat-legend" id="legend-next"></p>
+    <h2>Previous letter (after on row, before on column)</h2>
+    <div class="heat-scroll" id="heat-prev"></div>
+    <p class="heat-legend" id="legend-prev"></p>
+  </section>
+
+  <section id="panel-letters" class="tab-panel" role="tabpanel" aria-labelledby="tab-letters" hidden>
+    <h2 class="panel-title">Letter detail</h2>
+    <p class="meta">
+      Each letter has two ranked lists: <em>Next</em> is P(letter <em>after</em> | this letter is <em>before</em> in the pair);
+      <em>Previous</em> is P(letter <em>before</em> | this letter is <em>after</em> in the pair).
+      Percentages match the heatmaps (same weighting over the 10,000-word slice).
+      Below each list: <em>Q1</em>, <em>median</em>, and <em>Q3</em> over all 26 percentages in that row or column (including zeros; Tukey hinges from the sorted multiset).
+      At the top of each card, <em>begins</em> / <em>ends</em> are shares of total corpus weight in this list (each word’s count once for its first and once for its last letter).
+    </p>
+    <div id="letter-viz-root"></div>
+  </section>
+
+  <script src="data/words.js"></script>
+  <script>
+    const statusEl = document.getElementById('status');
+    const q = document.getElementById('q');
+    const tbl = document.getElementById('tbl');
+    const body = document.getElementById('body');
+    const tabWords = document.getElementById('tab-words');
+    const tabHeat = document.getElementById('tab-heat');
+    const panelWords = document.getElementById('panel-words');
+    const panelHeat = document.getElementById('panel-heat');
+    const heatNext = document.getElementById('heat-next');
+    const heatPrev = document.getElementById('heat-prev');
+    const legendNext = document.getElementById('legend-next');
+    const legendPrev = document.getElementById('legend-prev');
+    const tabLetters = document.getElementById('tab-letters');
+    const panelLetters = document.getElementById('panel-letters');
+    const letterVizRoot = document.getElementById('letter-viz-root');
+
+    /** @type {Array<[string, number]>} */
+    let data = [];
+    let heatmapBuilt = false;
+    let letterVizBuilt = false;
+
+    const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+
+    function formatInt(n) {
+      return n.toLocaleString('en-US');
+    }
+
+    /**
+     * M[i][j] = Σ_word count(word) × (# times letter i is immediately followed by j in word)
+     * @param {Array<[string, number]>} pairs
+     * @returns {number[][]}
+     */
+    function weightedBigramMatrix(pairs) {
+      const n = 26;
+      /** @type {number[][]} */
+      const M = Array.from({ length: n }, () => Array(n).fill(0));
+      for (const [word, weight] of pairs) {
+        const w = word.toUpperCase();
+        for (let k = 0; k < w.length - 1; k++) {
+          const a = w.charCodeAt(k) - 65;
+          const b = w.charCodeAt(k + 1) - 65;
+          if (a >= 0 && a < 26 && b >= 0 && b < 26) M[a][b] += weight;
+        }
+      }
+      return M;
+    }
+
+    /**
+     * Share of weighted word-tokens where letter i is first / last (same denominator = sum of word weights).
+     * @returns {{ startPct: number[], endPct: number[], totalWeight: number }}
+     */
+    function weightedStartEndPercents(pairs) {
+      const n = 26;
+      const start = Array(n).fill(0);
+      const end = Array(n).fill(0);
+      let totalWeight = 0;
+      for (const [word, w] of pairs) {
+        totalWeight += w;
+        const u = word.toUpperCase();
+        if (u.length === 0) continue;
+        const fi = u.charCodeAt(0) - 65;
+        const li = u.charCodeAt(u.length - 1) - 65;
+        if (fi >= 0 && fi < 26) start[fi] += w;
+        if (li >= 0 && li < 26) end[li] += w;
+      }
+      const scale = totalWeight > 0 ? 100 / totalWeight : 0;
+      return {
+        startPct: start.map((s) => s * scale),
+        endPct: end.map((e) => e * scale),
+        totalWeight,
+      };
+    }
+
+    function matrixMax(M) {
+      let m = 0;
+      for (let i = 0; i < 26; i++) for (let j = 0; j < 26; j++) if (M[i][j] > m) m = M[i][j];
+      return m;
+    }
+
+    /** Row-wise conditional %: pct[i][j] = 100 * counts[i][j] / sum_j counts[i][j], or 0 if row sum is 0. */
+    function rowPercentMatrix(counts) {
+      const n = 26;
+      /** @type {number[][]} */
+      const pct = Array.from({ length: n }, () => Array(n).fill(0));
+      for (let i = 0; i < n; i++) {
+        let sum = 0;
+        for (let j = 0; j < n; j++) sum += counts[i][j];
+        if (sum > 0) for (let j = 0; j < n; j++) pct[i][j] = (counts[i][j] / sum) * 100;
+      }
+      return pct;
+    }
+
+    /** Column-wise: pct[i][j] = 100 * M[i][j] / sum_k M[k][j] = P(before=i | after=j). */
+    function colPercentMatrix(M) {
+      const n = 26;
+      /** @type {number[][]} */
+      const pct = Array.from({ length: n }, () => Array(n).fill(0));
+      for (let j = 0; j < n; j++) {
+        let sum = 0;
+        for (let i = 0; i < n; i++) sum += M[i][j];
+        if (sum > 0) for (let i = 0; i < n; i++) pct[i][j] = (M[i][j] / sum) * 100;
+      }
+      return pct;
+    }
+
+    function median(values) {
+      if (!values.length) return 0;
+      const a = values.slice().sort((x, y) => x - y);
+      const n = a.length;
+      const mid = Math.floor(n / 2);
+      return n % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2;
+    }
+
+    /**
+     * Lower / upper quartiles and median over the same multiset (sorted ascending, split at median).
+     * For n=26: lower half indices 0–12, upper 13–25; Q1 and Q3 are medians of those halves.
+     */
+    function quartiles(values) {
+      if (!values.length) return { q1: 0, median: 0, q3: 0 };
+      const a = values.slice().sort((x, y) => x - y);
+      const n = a.length;
+      const mid = Math.floor(n / 2);
+      const lower = n % 2 ? a.slice(0, mid) : a.slice(0, mid);
+      const upper = n % 2 ? a.slice(mid + 1) : a.slice(mid);
+      return {
+        q1: median(lower),
+        median: n % 2 ? a[mid] : (a[mid - 1] + a[mid]) / 2,
+        q3: median(upper),
+      };
+    }
+
+    /** @param {{ letter: string, p: number }[]} items sorted descending */
+    function renderProbTable(parent, items) {
+      const table = document.createElement('div');
+      table.className = 'prob-table';
+      for (const { letter, p } of items) {
+        const row = document.createElement('div');
+        row.className = 'prob-row';
+        const l = document.createElement('span');
+        l.className = 'prob-l';
+        l.textContent = letter.toLowerCase();
+        const ps = document.createElement('span');
+        ps.className = 'prob-p';
+        ps.textContent = formatTooltipPct(p);
+        row.append(l, ps);
+        table.appendChild(row);
+      }
+      parent.appendChild(table);
+    }
+
+    function buildLetterViz() {
+      if (letterVizBuilt || !data.length) return;
+      const M = weightedBigramMatrix(data);
+      const pctRow = rowPercentMatrix(M);
+      const pctCol = colPercentMatrix(M);
+      const { startPct, endPct } = weightedStartEndPercents(data);
+      const frag = document.createDocumentFragment();
+
+      for (let i = 0; i < 26; i++) {
+        const L = LETTERS[i];
+        const article = document.createElement('article');
+        article.className = 'letter-entry';
+        article.id = `letter-${L}`;
+
+        const h3 = document.createElement('h3');
+        h3.className = 'letter-title';
+        h3.textContent = L;
+        article.appendChild(h3);
+
+        const posStats = document.createElement('div');
+        posStats.className = 'letter-pos-stats';
+        const lineBeg = document.createElement('div');
+        lineBeg.innerHTML = `Begins a word: <span class="stat-val">${formatTooltipPct(startPct[i])}</span> of weighted mentions (first letter of a type in this list).`;
+        const lineEnd = document.createElement('div');
+        lineEnd.innerHTML = `Ends a word: <span class="stat-val">${formatTooltipPct(endPct[i])}</span> of weighted mentions (last letter).`;
+        posStats.append(lineBeg, lineEnd);
+        article.appendChild(posStats);
+
+        const grid = document.createElement('div');
+        grid.className = 'letter-grid';
+
+        const nextCol = document.createElement('div');
+        nextCol.className = 'letter-col';
+        const h4n = document.createElement('h4');
+        h4n.textContent = `Next P(after · | before is ${L})`;
+        const nextItems = Array.from({ length: 26 }, (_, j) => ({ letter: LETTERS[j], p: pctRow[i][j] })).sort(
+          (a, b) => b.p - a.p,
+        );
+        renderProbTable(nextCol, nextItems);
+        const medN = document.createElement('p');
+        medN.className = 'median-line';
+        const qn = quartiles(nextItems.map((x) => x.p));
+        medN.textContent = `All 26 “after” % — Q1 ${formatTooltipPct(qn.q1)} · median ${formatTooltipPct(qn.median)} · Q3 ${formatTooltipPct(qn.q3)}`;
+        nextCol.insertBefore(h4n, nextCol.firstChild);
+        nextCol.append(medN);
+
+        const prevCol = document.createElement('div');
+        prevCol.className = 'letter-col';
+        const h4p = document.createElement('h4');
+        h4p.textContent = `Previous P(before · | after is ${L})`;
+        const prevItems = Array.from({ length: 26 }, (_, k) => ({ letter: LETTERS[k], p: pctCol[k][i] })).sort(
+          (a, b) => b.p - a.p,
+        );
+        renderProbTable(prevCol, prevItems);
+        const medP = document.createElement('p');
+        medP.className = 'median-line';
+        const qp = quartiles(prevItems.map((x) => x.p));
+        medP.textContent = `All 26 “before” % — Q1 ${formatTooltipPct(qp.q1)} · median ${formatTooltipPct(qp.median)} · Q3 ${formatTooltipPct(qp.q3)}`;
+        prevCol.insertBefore(h4p, prevCol.firstChild);
+        prevCol.append(medP);
+
+        grid.append(nextCol, prevCol);
+        article.appendChild(grid);
+        frag.appendChild(article);
+      }
+
+      letterVizRoot.replaceChildren(frag);
+      letterVizBuilt = true;
+    }
+
+    function formatCellPct(p) {
+      if (p <= 0) return '';
+      if (p >= 10) return `${Math.round(p)}%`;
+      if (p >= 1) return `${p.toFixed(1)}%`;
+      return `${p.toFixed(2)}%`;
+    }
+
+    function formatTooltipPct(p) {
+      if (p <= 0) return '0%';
+      return `${p.toFixed(2)}%`;
+    }
+
+    /** Linear scale on percentage; tuned for dark UI (readable light text on cells). */
+    function cellColorPct(pct, vmax) {
+      if (pct <= 0 || vmax <= 0) return '#1a1e26';
+      const t = pct / vmax;
+      const L = 24 + t * 34;
+      const S = 38 + t * 32;
+      const H = 205;
+      return `hsl(${H} ${S}% ${L}%)`;
+    }
+
+    /**
+     * @param {number[][]} counts weighted pair counts (same shape as M or P)
+     * @param {HTMLElement} container
+     * @param {string} rowLabel
+     * @param {string} colLabel
+     * @param {'forward'|'transpose'} order forward: before→after; transpose: row=after, col=before
+     */
+    function renderHeatmap(counts, container, rowLabel, colLabel, order) {
+      const pct = rowPercentMatrix(counts);
+      const vmax = matrixMax(pct);
+      const table = document.createElement('table');
+      table.className = 'heat';
+      table.setAttribute('aria-label', 'Letter bigram heat map');
+
+      const thead = document.createElement('thead');
+      const trh = document.createElement('tr');
+      const corner = document.createElement('th');
+      corner.className = 'corner';
+      corner.textContent = '';
+      trh.appendChild(corner);
+      for (let j = 0; j < 26; j++) {
+        const th = document.createElement('th');
+        th.className = 'axis';
+        th.textContent = LETTERS[j];
+        th.title = colLabel + ' ' + LETTERS[j];
+        trh.appendChild(th);
+      }
+      thead.appendChild(trh);
+      table.appendChild(thead);
+
+      const tb = document.createElement('tbody');
+      for (let i = 0; i < 26; i++) {
+        const tr = document.createElement('tr');
+        const rh = document.createElement('th');
+        rh.className = 'axis';
+        rh.textContent = LETTERS[i];
+        rh.scope = 'row';
+        rh.title = rowLabel + ' ' + LETTERS[i];
+        tr.appendChild(rh);
+        for (let j = 0; j < 26; j++) {
+          const raw = counts[i][j];
+          const p = pct[i][j];
+          const td = document.createElement('td');
+          td.className = 'cell';
+          td.style.background = cellColorPct(p, vmax);
+          td.textContent = formatCellPct(p);
+          const pctStr = formatTooltipPct(p);
+          td.title =
+            order === 'transpose'
+              ? `P(before ${LETTERS[j]} | after ${LETTERS[i]}) = ${pctStr} of row — raw weighted count ${formatInt(raw)}`
+              : `P(after ${LETTERS[j]} | before ${LETTERS[i]}) = ${pctStr} of row — raw ${formatInt(raw)}`;
+          tr.appendChild(td);
+        }
+        tb.appendChild(tr);
+      }
+      table.appendChild(tb);
+      container.replaceChildren(table);
+      return { maxPct: vmax, pairMass: counts.reduce((s, row) => s + row.reduce((t, v) => t + v, 0), 0) };
+    }
+
+    function buildHeatmaps() {
+      if (heatmapBuilt || !data.length) return;
+      const M = weightedBigramMatrix(data);
+      /** predecessor view: P[i][j] = j before i = M[j][i] */
+      const P = Array.from({ length: 26 }, (_, i) =>
+        Array.from({ length: 26 }, (_, j) => M[j][i]),
+      );
+      const nextStats = renderHeatmap(M, heatNext, 'Before letter', 'After letter', 'forward');
+      const prevStats = renderHeatmap(P, heatPrev, 'After letter', 'Before letter', 'transpose');
+      const pairMass = nextStats.pairMass;
+      legendNext.textContent = `Rows sum to 100% (row = before letter, column = after letter). Brightness scales to the largest cell in this table (${nextStats.maxPct.toFixed(2)}%). Total weighted adjacent pairs in the vocabulary slice: ${formatInt(pairMass)}.`;
+      legendPrev.textContent = `Rows sum to 100% (row = after letter; distribution over before letters). Max cell in this table: ${prevStats.maxPct.toFixed(2)}%. Same ${formatInt(pairMass)} weighted pairs as above.`;
+      heatmapBuilt = true;
+    }
+
+    function selectTab(which) {
+      tabWords.setAttribute('aria-selected', which === 'words' ? 'true' : 'false');
+      tabHeat.setAttribute('aria-selected', which === 'heat' ? 'true' : 'false');
+      tabLetters.setAttribute('aria-selected', which === 'letters' ? 'true' : 'false');
+      panelWords.hidden = which !== 'words';
+      panelHeat.hidden = which !== 'heat';
+      panelLetters.hidden = which !== 'letters';
+      if (which === 'heat') buildHeatmaps();
+      if (which === 'letters') buildLetterViz();
+    }
+
+    tabWords.addEventListener('click', () => selectTab('words'));
+    tabHeat.addEventListener('click', () => selectTab('heat'));
+    tabLetters.addEventListener('click', () => selectTab('letters'));
+
+    function applyData(json) {
+      if (!Array.isArray(json)) throw new Error('Expected JSON array of [word, count] pairs');
+      data = json;
+      statusEl.textContent = `${data.length.toLocaleString('en-US')} words loaded. Filter by prefix to narrow the list.`;
+      statusEl.className = '';
+      q.disabled = false;
+      heatmapBuilt = false;
+      letterVizBuilt = false;
+      heatNext.replaceChildren();
+      heatPrev.replaceChildren();
+      legendNext.textContent = '';
+      legendPrev.textContent = '';
+      letterVizRoot.replaceChildren();
+      render('');
+    }
+
+    function render(filter) {
+      const prefix = filter.trim().toUpperCase();
+      const frag = document.createDocumentFragment();
+      let rank = 0;
+      const maxRows = data.length;
+      for (let i = 0; i < data.length && frag.childElementCount < maxRows; i++) {
+        const [w, c] = data[i];
+        if (prefix && !w.startsWith(prefix)) continue;
+        rank++;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `<td class="num">${rank}</td><td>${w.toLowerCase()}</td><td class="num">${formatInt(c)}</td>`;
+        frag.appendChild(tr);
+      }
+      body.replaceChildren(frag);
+      tbl.hidden = false;
+    }
+
+    if (typeof self.WORD_COUNTS !== 'undefined' && Array.isArray(self.WORD_COUNTS)) {
+      applyData(self.WORD_COUNTS);
+    } else {
+      statusEl.className = 'err';
+      statusEl.textContent =
+        'Missing data/words.js. Run python3 scripts/build_words_json.py from the repo root (it writes docs/data/words.js and docs/data/words.json).';
+    }
+
+    let t;
+    q.addEventListener('input', () => {
+      clearTimeout(t);
+      t = setTimeout(() => render(q.value), 120);
+    });
+  </script>
+</body>
+</html>
