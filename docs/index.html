@@ -164,6 +164,13 @@
     .letter-pos-stats .stat-val {
       color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums;
     }
+    .pair { font-family: ui-monospace, monospace; letter-spacing: 0.06em; }
+    .combo-scroll {
+      max-height: min(70vh, 42rem); overflow: auto; margin-top: 0.75rem;
+      border: 1px solid var(--border-soft); border-radius: 8px;
+    }
+    .combo-scroll table { margin-top: 0; }
+    .combo-scroll th { top: 0; }
   </style>
 </head>
 <body>
@@ -177,6 +184,10 @@
     <button type="button" class="tab" role="tab" id="tab-words" aria-selected="true" aria-controls="panel-words">Word list</button>
     <button type="button" class="tab" role="tab" id="tab-heat" aria-selected="false" aria-controls="panel-heat">Letter bigrams</button>
     <button type="button" class="tab" role="tab" id="tab-letters" aria-selected="false" aria-controls="panel-letters">Letter detail</button>
+    <button type="button" class="tab" role="tab" id="tab-combo" aria-selected="false" aria-controls="panel-combo">2-letter</button>
+    <button type="button" class="tab" role="tab" id="tab-n3" aria-selected="false" aria-controls="panel-n3">3-letter</button>
+    <button type="button" class="tab" role="tab" id="tab-n4" aria-selected="false" aria-controls="panel-n4">4-letter</button>
+    <button type="button" class="tab" role="tab" id="tab-n5" aria-selected="false" aria-controls="panel-n5">5-letter</button>
   </nav>
 
   <section id="panel-words" class="tab-panel" role="tabpanel" aria-labelledby="tab-words">
@@ -218,6 +229,91 @@
     <div id="letter-viz-root"></div>
   </section>
 
+  <section id="panel-combo" class="tab-panel" role="tabpanel" aria-labelledby="tab-combo" hidden>
+    <h2 class="panel-title">2-letter combinations</h2>
+    <p class="meta">
+      All 26×26 adjacent letter pairs (<em>before</em> → <em>after</em>), same weighting as Letter bigrams: each pair inside a word adds that word’s corpus count.
+      <strong>% of total</strong> is each pair’s share of the sum of all weighted pair counts (676 values sum to 100%).
+    </p>
+    <p class="loading" id="combo-status"></p>
+    <table id="combo-tbl" hidden>
+      <thead>
+        <tr>
+          <th class="num">Rank</th>
+          <th>Combination</th>
+          <th class="num">Weighted count</th>
+          <th class="num">% of total</th>
+        </tr>
+      </thead>
+      <tbody id="combo-body"></tbody>
+    </table>
+  </section>
+
+  <section id="panel-n3" class="tab-panel" role="tabpanel" aria-labelledby="tab-n3" hidden>
+    <h2 class="panel-title">3-letter combinations</h2>
+    <p class="meta">
+      Every length-3 contiguous run of A–Z inside a word; each occurrence adds that word’s corpus count.
+      <strong>% of total</strong> is share of the sum over all observed trigrams (not the full 26³ space).
+    </p>
+    <p class="loading" id="n3-status"></p>
+    <div class="combo-scroll">
+      <table id="n3-tbl" hidden>
+        <thead>
+          <tr>
+            <th class="num">Rank</th>
+            <th>Combination</th>
+            <th class="num">Weighted count</th>
+            <th class="num">% of total</th>
+          </tr>
+        </thead>
+        <tbody id="n3-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="panel-n4" class="tab-panel" role="tabpanel" aria-labelledby="tab-n4" hidden>
+    <h2 class="panel-title">4-letter combinations</h2>
+    <p class="meta">
+      Same weighting as 3-letter: each 4-gram position in a word contributes the word’s count.
+      Listed by descending weight; only n-grams that appear at least once are shown.
+    </p>
+    <p class="loading" id="n4-status"></p>
+    <div class="combo-scroll">
+      <table id="n4-tbl" hidden>
+        <thead>
+          <tr>
+            <th class="num">Rank</th>
+            <th>Combination</th>
+            <th class="num">Weighted count</th>
+            <th class="num">% of total</th>
+          </tr>
+        </thead>
+        <tbody id="n4-body"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="panel-n5" class="tab-panel" role="tabpanel" aria-labelledby="tab-n5" hidden>
+    <h2 class="panel-title">5-letter combinations</h2>
+    <p class="meta">
+      Same rules for length-5 windows. The table can be long; scroll inside the frame below.
+    </p>
+    <p class="loading" id="n5-status"></p>
+    <div class="combo-scroll">
+      <table id="n5-tbl" hidden>
+        <thead>
+          <tr>
+            <th class="num">Rank</th>
+            <th>Combination</th>
+            <th class="num">Weighted count</th>
+            <th class="num">% of total</th>
+          </tr>
+        </thead>
+        <tbody id="n5-body"></tbody>
+      </table>
+    </div>
+  </section>
+
   <script src="data/words.js"></script>
   <script>
     const statusEl = document.getElementById('status');
@@ -235,11 +331,35 @@
     const tabLetters = document.getElementById('tab-letters');
     const panelLetters = document.getElementById('panel-letters');
     const letterVizRoot = document.getElementById('letter-viz-root');
+    const tabCombo = document.getElementById('tab-combo');
+    const panelCombo = document.getElementById('panel-combo');
+    const comboStatus = document.getElementById('combo-status');
+    const comboTbl = document.getElementById('combo-tbl');
+    const comboBody = document.getElementById('combo-body');
+    const tabN3 = document.getElementById('tab-n3');
+    const tabN4 = document.getElementById('tab-n4');
+    const tabN5 = document.getElementById('tab-n5');
+    const panelN3 = document.getElementById('panel-n3');
+    const panelN4 = document.getElementById('panel-n4');
+    const panelN5 = document.getElementById('panel-n5');
+    const n3Status = document.getElementById('n3-status');
+    const n3Tbl = document.getElementById('n3-tbl');
+    const n3Body = document.getElementById('n3-body');
+    const n4Status = document.getElementById('n4-status');
+    const n4Tbl = document.getElementById('n4-tbl');
+    const n4Body = document.getElementById('n4-body');
+    const n5Status = document.getElementById('n5-status');
+    const n5Tbl = document.getElementById('n5-tbl');
+    const n5Body = document.getElementById('n5-body');
 
     /** @type {Array<[string, number]>} */
     let data = [];
     let heatmapBuilt = false;
     let letterVizBuilt = false;
+    let comboBuilt = false;
+    let ngram3Built = false;
+    let ngram4Built = false;
+    let ngram5Built = false;
 
     const LETTERS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
 
@@ -522,6 +642,113 @@
       return { maxPct: vmax, pairMass: counts.reduce((s, row) => s + row.reduce((t, v) => t + v, 0), 0) };
     }
 
+    function pairLabel(i, j) {
+      return LETTERS[i].toLowerCase() + LETTERS[j].toLowerCase();
+    }
+
+    /** @param {Array<[string, number]>} pairs
+     * @param {number} n length 3–5
+     * @returns {Map<string, number>}
+     */
+    function weightedNgramCounts(pairs, n) {
+      const map = new Map();
+      for (const [word, weight] of pairs) {
+        const w = word.toUpperCase();
+        if (w.length < n) continue;
+        for (let k = 0; k <= w.length - n; k++) {
+          let ok = true;
+          for (let t = 0; t < n; t++) {
+            const c = w.charCodeAt(k + t);
+            if (c < 65 || c > 90) {
+              ok = false;
+              break;
+            }
+          }
+          if (!ok) continue;
+          const key = w.slice(k, k + n).toLowerCase();
+          map.set(key, (map.get(key) || 0) + weight);
+        }
+      }
+      return map;
+    }
+
+    /**
+     * @param {number} n
+     * @param {boolean} builtFlag
+     * @param {(v: boolean) => void} setBuilt
+     * @param {HTMLElement} statusEl
+     * @param {HTMLTableElement} tblEl
+     * @param {HTMLElement} bodyEl
+     */
+    function buildNgramList(n, builtFlag, setBuilt, statusEl, tblEl, bodyEl) {
+      if (builtFlag || !data.length) return;
+      const map = weightedNgramCounts(data, n);
+      let total = 0;
+      const rows = [];
+      for (const [key, w] of map) {
+        total += w;
+        rows.push({ key, w });
+      }
+      rows.sort((a, b) => {
+        if (b.w !== a.w) return b.w - a.w;
+        return a.key.localeCompare(b.key);
+      });
+      const scale = total > 0 ? 100 / total : 0;
+      const frag = document.createDocumentFragment();
+      rows.forEach((r, idx) => {
+        const pct = r.w * scale;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="num">${idx + 1}</td>
+          <td class="pair">${r.key}</td>
+          <td class="num">${formatInt(r.w)}</td>
+          <td class="num">${pct >= 0.01 ? pct.toFixed(4) : pct > 0 ? pct.toFixed(6) : '0'}</td>
+        `;
+        frag.appendChild(tr);
+      });
+      bodyEl.replaceChildren(frag);
+      statusEl.textContent = `${rows.length.toLocaleString('en-US')} distinct ${n}-grams · total weighted ${n}-gram mass ${formatInt(total)}`;
+      statusEl.className = '';
+      tblEl.hidden = false;
+      setBuilt(true);
+    }
+
+    function buildCombinationList() {
+      if (comboBuilt || !data.length) return;
+      const M = weightedBigramMatrix(data);
+      let total = 0;
+      const rows = [];
+      for (let i = 0; i < 26; i++) {
+        for (let j = 0; j < 26; j++) {
+          const w = M[i][j];
+          total += w;
+          rows.push({ i, j, w });
+        }
+      }
+      rows.sort((a, b) => {
+        if (b.w !== a.w) return b.w - a.w;
+        return pairLabel(a.i, a.j).localeCompare(pairLabel(b.i, b.j));
+      });
+      const scale = total > 0 ? 100 / total : 0;
+      const frag = document.createDocumentFragment();
+      rows.forEach((r, idx) => {
+        const pct = r.w * scale;
+        const tr = document.createElement('tr');
+        tr.innerHTML = `
+          <td class="num">${idx + 1}</td>
+          <td class="pair">${pairLabel(r.i, r.j)}</td>
+          <td class="num">${formatInt(r.w)}</td>
+          <td class="num">${pct >= 0.01 ? pct.toFixed(4) : pct > 0 ? pct.toFixed(6) : '0'}</td>
+        `;
+        frag.appendChild(tr);
+      });
+      comboBody.replaceChildren(frag);
+      comboStatus.textContent = `${rows.length} pairs · total weighted pair mass ${formatInt(total)}`;
+      comboStatus.className = '';
+      comboTbl.hidden = false;
+      comboBuilt = true;
+    }
+
     function buildHeatmaps() {
       if (heatmapBuilt || !data.length) return;
       const M = weightedBigramMatrix(data);
@@ -541,16 +768,32 @@
       tabWords.setAttribute('aria-selected', which === 'words' ? 'true' : 'false');
       tabHeat.setAttribute('aria-selected', which === 'heat' ? 'true' : 'false');
       tabLetters.setAttribute('aria-selected', which === 'letters' ? 'true' : 'false');
+      tabCombo.setAttribute('aria-selected', which === 'combo' ? 'true' : 'false');
+      tabN3.setAttribute('aria-selected', which === 'n3' ? 'true' : 'false');
+      tabN4.setAttribute('aria-selected', which === 'n4' ? 'true' : 'false');
+      tabN5.setAttribute('aria-selected', which === 'n5' ? 'true' : 'false');
       panelWords.hidden = which !== 'words';
       panelHeat.hidden = which !== 'heat';
       panelLetters.hidden = which !== 'letters';
+      panelCombo.hidden = which !== 'combo';
+      panelN3.hidden = which !== 'n3';
+      panelN4.hidden = which !== 'n4';
+      panelN5.hidden = which !== 'n5';
       if (which === 'heat') buildHeatmaps();
       if (which === 'letters') buildLetterViz();
+      if (which === 'combo') buildCombinationList();
+      if (which === 'n3') buildNgramList(3, ngram3Built, (v) => (ngram3Built = v), n3Status, n3Tbl, n3Body);
+      if (which === 'n4') buildNgramList(4, ngram4Built, (v) => (ngram4Built = v), n4Status, n4Tbl, n4Body);
+      if (which === 'n5') buildNgramList(5, ngram5Built, (v) => (ngram5Built = v), n5Status, n5Tbl, n5Body);
     }
 
     tabWords.addEventListener('click', () => selectTab('words'));
     tabHeat.addEventListener('click', () => selectTab('heat'));
     tabLetters.addEventListener('click', () => selectTab('letters'));
+    tabCombo.addEventListener('click', () => selectTab('combo'));
+    tabN3.addEventListener('click', () => selectTab('n3'));
+    tabN4.addEventListener('click', () => selectTab('n4'));
+    tabN5.addEventListener('click', () => selectTab('n5'));
 
     function applyData(json) {
       if (!Array.isArray(json)) throw new Error('Expected JSON array of [word, count] pairs');
@@ -560,11 +803,27 @@
       q.disabled = false;
       heatmapBuilt = false;
       letterVizBuilt = false;
+      comboBuilt = false;
+      ngram3Built = false;
+      ngram4Built = false;
+      ngram5Built = false;
       heatNext.replaceChildren();
       heatPrev.replaceChildren();
       legendNext.textContent = '';
       legendPrev.textContent = '';
       letterVizRoot.replaceChildren();
+      comboBody.replaceChildren();
+      comboTbl.hidden = true;
+      comboStatus.textContent = '';
+      n3Body.replaceChildren();
+      n4Body.replaceChildren();
+      n5Body.replaceChildren();
+      n3Tbl.hidden = true;
+      n4Tbl.hidden = true;
+      n5Tbl.hidden = true;
+      n3Status.textContent = '';
+      n4Status.textContent = '';
+      n5Status.textContent = '';
       render('');
     }
 
